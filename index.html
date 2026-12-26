@@ -1,0 +1,272 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ExpenseLedger</title>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --card: #1e293b;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --green: #22c55e;
+      --red: #ef4444;
+      --accent: #38bdf8;
+      --border: #334155;
+    }
+    * { box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }
+    body { margin: 0; background: var(--bg); color: var(--text); padding: 16px 16px 88px; }
+    .topbar { display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px; }
+    .card { background: var(--card); border: 1px solid var(--border); border-radius: 14px; padding: 14px; margin-bottom: 12px; }
+    .balance { font-size: 28px; font-weight: 700; margin: 4px 0 10px; }
+    .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+    .credit { color: var(--green); font-weight: 600; }
+    .debit { color: var(--red); font-weight: 600; }
+    .muted { color: var(--muted); font-size: 13px; }
+    .row { display: flex; justify-content: space-between; align-items: center; padding: 10px 0; border-bottom: 1px solid var(--border); }
+    .row:last-child { border-bottom: none; }
+    input, select, button { width: 100%; padding: 11px 12px; border-radius: 10px; border: 1px solid var(--border); background: #0f172a; color: var(--text); margin-bottom: 10px; font-size: 15px; }
+    button { background: var(--accent); color: #0f172a; font-weight: 700; border: none; cursor: pointer; }
+    button.secondary { background: #334155; color: var(--text); }
+    .pills { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 10px; }
+    .pill { padding: 9px; border-radius: 10px; border: 1px solid var(--border); background: #0f172a; color: var(--text); font-weight: 600; cursor: pointer; }
+    .pill.active { background: var(--accent); color: #0f172a; border-color: var(--accent); }
+    .nav { position: fixed; bottom: 0; left: 0; right: 0; display: grid; grid-template-columns: repeat(4, 1fr); background: #020617; border-top: 1px solid var(--border); padding: 8px; gap: 6px; }
+    .nav button { margin: 0; padding: 10px 6px; font-size: 13px; background: transparent; color: var(--muted); }
+    .nav button.active { color: var(--accent); background: #1e293b; }
+    .hidden { display: none; }
+  </style>
+</head>
+<body>
+  <div class="topbar">
+    <strong>ExpenseLedger</strong>
+    <span id="syncStatus" class="muted">Demo Mode</span>
+  </div>
+
+  <!-- Dashboard -->
+  <section id="view-dashboard">
+    <div class="card">
+      <div class="muted">Net Balance</div>
+      <div id="netBalance" class="balance">₹0</div>
+      <div class="grid2">
+        <div><div class="muted">Total Credit</div><div id="totalCredit" class="credit">₹0</div></div>
+        <div><div class="muted">Total Debit</div><div id="totalDebit" class="debit">₹0</div></div>
+      </div>
+      <div class="muted" style="margin-top:10px;">Pending from Friends: <strong id="pendingFriends">₹0</strong></div>
+    </div>
+    <div class="card">
+      <div class="muted" style="margin-bottom:6px;">Passbook</div>
+      <div id="txList"></div>
+    </div>
+  </section>
+
+  <!-- Add Entry -->
+  <section id="view-add" class="hidden">
+    <div class="card">
+      <div class="pills">
+        <button type="button" class="pill active" data-type="Debit">Expense</button>
+        <button type="button" class="pill" data-type="Credit">Income</button>
+        <button type="button" class="pill" data-type="Lent">Lent to Friend</button>
+        <button type="button" class="pill" data-type="Settled">Friend Paid Back</button>
+      </div>
+      <input id="amount" type="number" step="0.01" placeholder="Amount (₹)" />
+      <input id="date" type="date" />
+      <select id="category">
+        <option>Food</option>
+        <option>Travel</option>
+        <option>Bills</option>
+        <option>Friends</option>
+        <option>Salary</option>
+        <option>General</option>
+      </select>
+      <input id="friendName" type="text" placeholder="Friend Name (for Lent / Settled)" />
+      <input id="note" type="text" placeholder="Note (e.g., Lunch split)" />
+      <button id="saveBtn">Save Transaction</button>
+    </div>
+  </section>
+
+  <!-- Friends -->
+  <section id="view-friends" class="hidden">
+    <div class="card">
+      <div class="muted" style="margin-bottom:6px;">Friends Balances</div>
+      <div id="friendsList"></div>
+    </div>
+  </section>
+
+  <!-- Settings -->
+  <section id="view-settings" class="hidden">
+    <div class="card">
+      <div class="muted" style="margin-bottom:6px;">Google Apps Script Web App URL (/exec)</div>
+      <input id="scriptUrl" type="url" placeholder="https://script.google.com/macros/s/.../exec" />
+      <button id="saveUrlBtn">Save & Sync</button>
+      <button id="exportBtn" class="secondary">Export CSV</button>
+    </div>
+  </section>
+
+  <nav class="nav">
+    <button class="active" data-view="dashboard">Home</button>
+    <button data-view="add">Add</button>
+    <button data-view="friends">Friends</button>
+    <button data-view="settings">Settings</button>
+  </nav>
+
+  <script>
+    const STORAGE_KEY = 'expense_ledger_tx_v1';
+    const URL_KEY = 'expense_ledger_script_url';
+    let selectedType = 'Debit';
+    let transactions = JSON.parse(localStorage.getItem(STORAGE_KEY) || '[]');
+
+    document.getElementById('date').value = new Date().toISOString().split('T')[0];
+    document.getElementById('scriptUrl').value = localStorage.getItem(URL_KEY) || '';
+
+    const fmt = n => '₹' + Number(n || 0).toLocaleString('en-IN', { maximumFractionDigits: 2 });
+
+    function setView(name) {
+      ['dashboard', 'add', 'friends', 'settings'].forEach(v => {
+        document.getElementById('view-' + v).classList.toggle('hidden', v !== name);
+      });
+      document.querySelectorAll('.nav button').forEach(b => b.classList.toggle('active', b.dataset.view === name));
+      render();
+    }
+
+    document.querySelectorAll('.nav button').forEach(btn => btn.addEventListener('click', () => setView(btn.dataset.view)));
+    document.querySelectorAll('.pill').forEach(pill => {
+      pill.addEventListener('click', () => {
+        document.querySelectorAll('.pill').forEach(p => p.classList.remove('active'));
+        pill.classList.add('active');
+        selectedType = pill.dataset.type;
+      });
+    });
+
+    async function fetchRemote() {
+      const url = localStorage.getItem(URL_KEY);
+      if (!url) {
+        document.getElementById('syncStatus').textContent = 'Demo Mode';
+        return;
+      }
+      document.getElementById('syncStatus').textContent = 'Syncing...';
+      try {
+        const res = await fetch(url);
+        const rows = await res.json();
+        if (Array.isArray(rows)) {
+          transactions = rows;
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(transactions));
+          document.getElementById('syncStatus').textContent = 'Sheets Synced';
+        }
+      } catch {
+        document.getElementById('syncStatus').textContent = 'Offline Cache';
+      }
+    }
+
+    async function saveEntry(entry) {
+      transactions.unshift(entry);
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(transactions));
+      render();
+
+      const url = localStorage.getItem(URL_KEY);
+      if (!url) return;
+      try {
+        await fetch(url, {
+          method: 'POST',
+          mode: 'no-cors',
+          headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+          body: JSON.stringify(entry)
+        });
+        document.getElementById('syncStatus').textContent = 'Sheets Synced';
+      } catch {
+        document.getElementById('syncStatus').textContent = 'Queued Locally';
+      }
+    }
+
+    document.getElementById('saveBtn').addEventListener('click', async () => {
+      const amount = Number(document.getElementById('amount').value);
+      if (!amount) return;
+      const entry = {
+        ID: Date.now().toString(),
+        Date: document.getElementById('date').value,
+        Type: selectedType,
+        Amount: amount,
+        Category: document.getElementById('category').value,
+        FriendName: document.getElementById('friendName').value.trim(),
+        Note: document.getElementById('note').value.trim()
+      };
+      document.getElementById('amount').value = '';
+      document.getElementById('friendName').value = '';
+      document.getElementById('note').value = '';
+      await saveEntry(entry);
+      setView('dashboard');
+    });
+
+    document.getElementById('saveUrlBtn').addEventListener('click', async () => {
+      localStorage.setItem(URL_KEY, document.getElementById('scriptUrl').value.trim());
+      await fetchRemote();
+      render();
+    });
+
+    document.getElementById('exportBtn').addEventListener('click', () => {
+      const headers = ['ID', 'Date', 'Type', 'Amount', 'Category', 'FriendName', 'Note'];
+      const csv = [headers.join(','), ...transactions.map(t => headers.map(h => JSON.stringify(t[h] ?? '')).join(','))].join('\n');
+      const blob = new Blob([csv], { type: 'text/csv' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = 'expense_ledger.csv';
+      a.click();
+    });
+
+    function render() {
+      let credit = 0, debit = 0;
+      const friendMap = {};
+
+      transactions.forEach(t => {
+        const amt = Number(t.Amount) || 0;
+        if (t.Type === 'Credit' || t.Type === 'Settled') credit += amt;
+        if (t.Type === 'Debit' || t.Type === 'Lent') debit += amt;
+        if (t.FriendName) {
+          friendMap[t.FriendName] = friendMap[t.FriendName] || 0;
+          if (t.Type === 'Lent') friendMap[t.FriendName] += amt;
+          if (t.Type === 'Settled') friendMap[t.FriendName] -= amt;
+        }
+      });
+
+      const pendingTotal = Object.values(friendMap).reduce((s, v) => s + Math.max(v, 0), 0);
+      document.getElementById('netBalance').textContent = fmt(credit - debit);
+      document.getElementById('totalCredit').textContent = fmt(credit);
+      document.getElementById('totalDebit').textContent = fmt(debit);
+      document.getElementById('pendingFriends').textContent = fmt(pendingTotal);
+
+      document.getElementById('txList').innerHTML = transactions.length
+        ? transactions.map(t => {
+            const isPos = t.Type === 'Credit' || t.Type === 'Settled';
+            return `<div class="row">
+              <div><strong>${t.Category || t.Type}</strong>${t.FriendName ? ' · ' + t.FriendName : ''}<div class="muted">${t.Date || ''} ${t.Note ? '— ' + t.Note : ''}</div></div>
+              <div class="${isPos ? 'credit' : 'debit'}">${isPos ? '+' : '-'}${fmt(t.Amount)}</div>
+            </div>`;
+          }).join('')
+        : '<div class="muted">No transactions yet.</div>';
+
+      const friendEntries = Object.entries(friendMap).filter(([, bal]) => bal !== 0);
+      document.getElementById('friendsList').innerHTML = friendEntries.length
+        ? friendEntries.map(([name, bal]) => `<div class="row">
+            <div><strong>${name}</strong><div class="muted">${bal > 0 ? 'Owes you' : 'You owe'}</div></div>
+            <button style="width:auto;margin:0;padding:8px 12px;" onclick="settleFriend('${name.replace(/'/g, '')}', ${Math.abs(bal)})">Mark Paid (${fmt(Math.abs(bal))})</button>
+          </div>`).join('')
+        : '<div class="muted">All friends settled.</div>';
+    }
+
+    window.settleFriend = async (name, amount) => {
+      await saveEntry({
+        ID: Date.now().toString(),
+        Date: new Date().toISOString().split('T')[0],
+        Type: 'Settled',
+        Amount: amount,
+        Category: 'Friends',
+        FriendName: name,
+        Note: 'Settled from Friends tab'
+      });
+    };
+
+    fetchRemote().then(render);
+  </script>
+</body>
+</html>
