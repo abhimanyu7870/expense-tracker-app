@@ -14,7 +14,7 @@ A lightweight, mobile-first web app for tracking daily expenses, income, and fri
 
 | Dashboard (Home) | Add Entry | Friends Settlement |
 | :---: | :---: | :---: |
-| ![Dashboard](screenshots/dashboard.png) | ![Add Entry](screenshots/add-entry.png) | ![Friends](screenshots/friends.png) |
+| ![Dashboard](dashboard.png) | ![Add Entry](add-entry.png) | ![Friends](friends.png) |
 
 ## Google Sheet Schema
 
